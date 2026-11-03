@@ -3,15 +3,15 @@
 using Evergine.Common.Attributes;
 using Evergine.Common.Graphics;
 using Evergine.Components.Graphics3D;
-using Evergine.Components.XR;
 using Evergine.Framework;
 using Evergine.Framework.Graphics;
 using Evergine.Framework.XR;
 using Evergine.Framework.XR.TrackedDevices;
 using Evergine.Mathematics;
 using Evergine.MRTK.Effects;
-using Evergine.MRTK.Emulation;
+using Evergine.MRTK.Input;
 using Evergine.Xrv.Core;
+using Evergine.Xrv.Core.Utils;
 using System;
 
 namespace Evergine.Xrv.Painter.Components
@@ -30,7 +30,7 @@ namespace Evergine.Xrv.Painter.Components
         [BindService]
         private XrvService xrvService = null;
 
-        private Cursor cursor;
+        private MixedRealityInputSystem inputSystem;
         private Vector3 lastPosition;
         private TimeSpan current;
         private TimeSpan betweenUpdate = TimeSpan.Zero;
@@ -67,14 +67,7 @@ namespace Evergine.Xrv.Painter.Components
         public XRTrackedDeviceType Type
         {
             get => this.type;
-            set
-            {
-                this.type = value;
-                if (this.IsAttached)
-                {
-                    this.UpdateHandTracking(subscribe: true);
-                }
-            }
+            set => this.type = value;
         }
 
         /// <summary>
@@ -83,14 +76,7 @@ namespace Evergine.Xrv.Painter.Components
         public XRHandedness Hand
         {
             get => this.hand;
-            set
-            {
-                this.hand = value;
-                if (this.IsAttached)
-                {
-                    this.UpdateHandTracking(subscribe: true);
-                }
-            }
+            set => this.hand = value;
         }
 
         /// <summary>
@@ -117,6 +103,7 @@ namespace Evergine.Xrv.Painter.Components
             }
 
             this.Pointer.IsEnabled = false;
+            this.inputSystem = this.Managers.FindManager<MixedRealityInputSystem>();
             this.pointerTransform = this.Pointer.FindComponent<Transform3D>();
             this.cursorMaterialAssignation = this.Pointer.FindComponentInChildren<CursorMaterialAssignation>();
             if (this.cursorMaterialAssignation != null)
@@ -150,7 +137,6 @@ namespace Evergine.Xrv.Painter.Components
             var mode = this.manager.Mode;
             this.Pointer.IsEnabled = mode == PainterModes.Hand ? false : true;
             this.manager.ModeChanged += this.Manager_ModeChanged;
-            this.UpdateHandTracking(subscribe: true);
         }
 
         /// <inheritdoc/>
@@ -165,29 +151,37 @@ namespace Evergine.Xrv.Painter.Components
             this.Pointer.IsEnabled = false;
 
             this.manager.ModeChanged -= this.Manager_ModeChanged;
-            this.UpdateHandTracking(subscribe: false);
         }
 
         /// <inheritdoc/>
         protected override void Update(TimeSpan gameTime)
         {
-            bool isPointerEnabled = this.cursor != null && this.cursor.Owner.IsEnabled;
-            this.Pointer.IsEnabled = isPointerEnabled;
+            // The painter cursor follows the near interaction point (index tip or controller tip) of the tracked controller.
+            var controller = this.FindController();
+            Vector3 position = default;
+            bool isPointerEnabled = controller != null && controller.TryGetNearInteractionPoint(out position);
+            this.Pointer.IsEnabled = isPointerEnabled && this.manager.Mode != PainterModes.Hand;
 
             if (!isPointerEnabled)
             {
+                if (this.wasDoingPichBefore)
+                {
+                    this.manager.EndPaint(this.hand);
+                }
+
                 this.wasDoingPichBefore = false;
                 this.current = TimeSpan.Zero;
                 return;
             }
 
             this.current += gameTime;
-            var position = this.pointerTransform.Position;
+            this.pointerTransform.Position = position;
+            bool isPinching = controller.IsSelectPressed();
 
             // we need to update opacity for both paint and erase modes
             if (this.pointerMaterial != null)
             {
-                this.pointerMaterial.Parameters_Alpha = this.cursor.Pinch ? 1f : this.MinAlpha;
+                this.pointerMaterial.Parameters_Alpha = isPinching ? 1f : this.MinAlpha;
             }
 
             // Pinch up
@@ -205,14 +199,14 @@ namespace Evergine.Xrv.Painter.Components
              * with current implementation of rays and pinch update? Anyways, this is why we are storing
              * now our own value in wasDoingPichBefore field.
              */
-            if (this.cursor.Pinch && !this.wasDoingPichBefore)
+            if (isPinching && !this.wasDoingPichBefore)
             {
                 // Begin down
                 this.manager.EndPaint(this.hand);
                 this.DoAction(position);
                 this.current = TimeSpan.Zero;
             }
-            else if (this.cursor.Pinch && this.wasDoingPichBefore)
+            else if (isPinching && this.wasDoingPichBefore)
             {
                 // Pinch drag
                 if (this.current > this.betweenUpdate)
@@ -225,13 +219,13 @@ namespace Evergine.Xrv.Painter.Components
                     this.current = TimeSpan.Zero;
                 }
             }
-            else if (!this.cursor.Pinch && this.wasDoingPichBefore)
+            else if (!isPinching && this.wasDoingPichBefore)
             {
                 // Pinch up
                 this.manager.EndPaint(this.hand);
             }
 
-            this.wasDoingPichBefore = this.cursor.Pinch;
+            this.wasDoingPichBefore = isPinching;
         }
 
         private void Manager_ModeChanged(object sender, PainterModes mode)
@@ -263,75 +257,26 @@ namespace Evergine.Xrv.Painter.Components
             this.lastPosition = position;
         }
 
-        private void UpdateHandTracking(bool subscribe)
+        private IMixedRealityController FindController()
         {
-            if (Application.Current.IsEditor)
+            if (this.inputSystem == null)
             {
-                return;
+                return null;
             }
 
-            if (this.cursor != null)
+            var handedness = this.hand.ToHandedness();
+            foreach (var controller in this.inputSystem.DetectedControllers)
             {
-                this.cursor.Owner.FindComponent<Transform3D>().PositionChanged -= this.PainterCursor_PositionChanged;
-                this.cursor.Owner.AttachableStateChanged -= this.Owner_AttachableStateChanged;
-            }
-
-            if (!subscribe)
-            {
-                return;
-            }
-
-            var cursors = this.Owner.EntityManager.FindComponentsOfType<CursorTouch>(isExactType: false);
-            foreach (var cursor in cursors)
-            {
-                TrackXRController trackXRController = Workarounds.GetControllerForCursor(cursor);
-                if (trackXRController?.Handedness == this.Hand)
+                bool isHand = controller is IMixedRealityHand;
+                if (controller.ControllerHandedness == handedness &&
+                    controller.TrackingState == TrackingState.Tracked &&
+                    isHand == (this.type == XRTrackedDeviceType.Hand))
                 {
-                    if (trackXRController is TrackXRArticulatedHand)
-                    {
-                        if (this.type == XRTrackedDeviceType.Hand)
-                        {
-                            this.cursor = cursor;
-                            break;
-                        }
-                    }
-                    else
-                    {
-                        if (this.type == XRTrackedDeviceType.Controller)
-                        {
-                            this.cursor = cursor;
-                            break;
-                        }
-                    }
+                    return controller;
                 }
             }
 
-            if (this.cursor != null)
-            {
-                this.cursor.Owner.FindComponent<Transform3D>().PositionChanged += this.PainterCursor_PositionChanged;
-                this.cursor.Owner.AttachableStateChanged += this.Owner_AttachableStateChanged;
-            }
-        }
-
-        private void Owner_AttachableStateChanged(object sender, AttachableObjectState state)
-        {
-            if (state == AttachableObjectState.Activated)
-            {
-                this.Pointer.IsEnabled = true;
-            }
-
-            if (state == AttachableObjectState.Deactivated)
-            {
-                this.Pointer.IsEnabled = false;
-            }
-        }
-
-        private void PainterCursor_PositionChanged(object sender, EventArgs e)
-        {
-            if (sender is Transform3D transform)
-            {
-                this.pointerTransform.Position = transform.Position;
-            }
+            return null;
         }
 
         private void CursorMaterialAssignation_MaterialUpdated(object sender, EventArgs e)

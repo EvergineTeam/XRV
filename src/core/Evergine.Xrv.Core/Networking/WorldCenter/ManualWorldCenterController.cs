@@ -7,18 +7,15 @@ using Evergine.Components.Primitives;
 using Evergine.Framework;
 using Evergine.Framework.Graphics;
 using Evergine.Mathematics;
-using Evergine.MRTK.Base.EventDatum.Input;
-using Evergine.MRTK.Base.Interfaces.InputSystem.Handlers;
 using Evergine.MRTK.Effects;
-using Evergine.MRTK.Emulation;
+using Evergine.MRTK.Input;
 using Evergine.MRTK.SDK.Features.UX.Components.Configurators;
 using Evergine.MRTK.SDK.Features.UX.Components.PressableButtons;
 using Evergine.MRTK.SDK.Features.UX.Components.ToggleButtons;
 using Evergine.Xrv.Core.Themes;
 using Evergine.Xrv.Core.UI;
+using Evergine.Xrv.Core.Utils;
 using System;
-using System.Collections.Generic;
-using System.Linq;
 
 namespace Evergine.Xrv.Core.Networking.WorldCenter
 {
@@ -72,14 +69,15 @@ namespace Evergine.Xrv.Core.Networking.WorldCenter
         private HoloGraphic arrowHolographic = null;
         private HoloGraphic currentArrowHolographic = null;
 
-        private Cursor currentCursor = null;
-        private Transform3D currentCursorTransform = null;
+        // The controller interacting with the plate, and the grab point when it interacts with a pointer (far or near grab).
+        private IMixedRealityController currentController = null;
+        private PointerGrabPoint currentGrabPoint = null;
         private Transform3D rayTransform = null;
         private Matrix4x4 worldCenterPose;
 
         private bool isLocked;
         private ThemesSystem themes = null;
-        private IEnumerable<CursorTouch> cursors = null;
+        private MixedRealityInputSystem inputSystem = null;
 
         private ManipulationMode currentMode;
         private Vector3? lastCursorPosition;
@@ -155,36 +153,37 @@ namespace Evergine.Xrv.Core.Networking.WorldCenter
         /// <inheritdoc/>
         void IMixedRealityPointerHandler.OnPointerDown(MixedRealityPointerEventData eventData)
         {
-            if (!this.CheckPlateIsTheTargetOfInteraction(eventData.CurrentTarget))
+            if (!this.CheckPlateIsTheTargetOfInteraction(eventData.GetTarget()))
             {
                 return;
             }
 
-            if (this.isLocked || this.currentCursor != null)
+            if (this.isLocked || this.currentController != null)
             {
-                // avoid a second cursor interacting
+                // avoid a second controller interacting
                 return;
             }
 
-            this.currentCursor = eventData.Cursor;
-            this.RespondToInteractionByCurrentMode(eventData.Position, eventData.Cursor.Pinch);
+            this.currentController = eventData.Pointer.Controller;
+            this.currentGrabPoint = new PointerGrabPoint(eventData.Pointer);
+            this.RespondToInteractionByCurrentMode(this.currentGrabPoint.Current, eventData.Pointer.IsPressed());
         }
 
         /// <inheritdoc/>
         void IMixedRealityPointerHandler.OnPointerDragged(MixedRealityPointerEventData eventData)
         {
-            if (this.currentCursor != null && this.currentCursor != eventData.Cursor)
+            if (this.currentGrabPoint == null || this.currentGrabPoint.Pointer != eventData.Pointer)
             {
                 return;
             }
 
-            this.RespondToInteractionByCurrentMode(eventData.Position, eventData.Cursor.Pinch);
+            this.RespondToInteractionByCurrentMode(this.currentGrabPoint.Current, eventData.Pointer.IsPressed());
         }
 
         /// <inheritdoc/>
         void IMixedRealityPointerHandler.OnPointerUp(MixedRealityPointerEventData eventData)
         {
-            if (!this.CheckPlateIsTheTargetOfInteraction(eventData.CurrentTarget))
+            if (!this.CheckPlateIsTheTargetOfInteraction(eventData.GetTarget()))
             {
                 return;
             }
@@ -203,35 +202,36 @@ namespace Evergine.Xrv.Core.Networking.WorldCenter
         /// <inheritdoc/>
         void IMixedRealityTouchHandler.OnTouchStarted(HandTrackingInputEventData eventData)
         {
-            if (!this.CheckPlateIsTheTargetOfInteraction(eventData.CurrentTarget))
+            if (!this.CheckPlateIsTheTargetOfInteraction(eventData.GetTarget()))
             {
                 return;
             }
 
-            if (this.isLocked || this.currentCursor != null)
+            if (this.isLocked || this.currentController != null)
             {
                 return;
             }
 
-            this.currentCursor = eventData.Cursor;
-            this.RespondToInteractionByCurrentMode(eventData.Position, eventData.Cursor.Pinch);
+            this.currentController = eventData.Controller;
+            this.currentGrabPoint = null;
+            this.RespondToInteractionByCurrentMode(eventData.InputData, eventData.Controller.IsSelectPressed());
         }
 
         /// <inheritdoc/>
         void IMixedRealityTouchHandler.OnTouchUpdated(HandTrackingInputEventData eventData)
         {
-            if (!this.CheckPlateIsTheTargetOfInteraction(eventData.CurrentTarget))
+            if (!this.CheckPlateIsTheTargetOfInteraction(eventData.GetTarget()) || eventData.Controller != this.currentController)
             {
                 return;
             }
 
-            this.RespondToInteractionByCurrentMode(eventData.Position, eventData.Cursor.Pinch);
+            this.RespondToInteractionByCurrentMode(eventData.InputData, eventData.Controller.IsSelectPressed());
         }
 
         /// <inheritdoc/>
         void IMixedRealityTouchHandler.OnTouchCompleted(HandTrackingInputEventData eventData)
         {
-            if (!this.CheckPlateIsTheTargetOfInteraction(eventData.CurrentTarget))
+            if (!this.CheckPlateIsTheTargetOfInteraction(eventData.GetTarget()))
             {
                 return;
             }
@@ -279,6 +279,18 @@ namespace Evergine.Xrv.Core.Networking.WorldCenter
                 }
 
                 this.orbitMenu.CenterTransform = this.rootTransform;
+                this.inputSystem = this.Managers.FindManager<MixedRealityInputSystem>();
+
+                // The MRTK near pointers only touch touchables and grab grabbables.
+                if (this.plateEntity.FindComponent<NearInteractionTouchableVolume>(isExactType: false) == null)
+                {
+                    this.plateEntity.AddComponent(new NearInteractionTouchableVolume());
+                }
+
+                if (this.plateEntity.FindComponent<NearInteractionGrabbable>(isExactType: false) == null)
+                {
+                    this.plateEntity.AddComponent(new NearInteractionGrabbable());
+                }
 
                 this.rayMesh.LinePoints.Add(new LinePointInfo() { Position = Vector3.Zero, Thickness = 0.003f, Color = lineColors[0] });
                 this.rayMesh.LinePoints.Add(new LinePointInfo() { Position = -Vector3.UnitZ, Thickness = 0.003f, Color = lineColors[1] });
@@ -346,10 +358,10 @@ namespace Evergine.Xrv.Core.Networking.WorldCenter
         }
 
         /*
-         * Due to our prefab hierarchy, user interaction with menu button
-         * is catched by IMixedRealityPointerHandler (as it propagates up
-         * on entity hierarchy). We need to ensure some interactions are
-         * performed for plate hits only.
+         * Due to our prefab hierarchy, user interaction with child entities
+         * without handlers is catched by IMixedRealityPointerHandler (as it
+         * propagates up to the first entity with handlers). We need to ensure
+         * some interactions are performed for plate hits only.
          */
         private bool CheckPlateIsTheTargetOfInteraction(Entity target) =>
             ReferenceEquals(target, this.plateEntity);
@@ -358,20 +370,16 @@ namespace Evergine.Xrv.Core.Networking.WorldCenter
         {
             if (this.IsWaitingForInitialPinch)
             {
-                this.cursors = this.cursors ?? this.Owner.EntityManager.FindComponentsOfType<CursorTouch>(isExactType: false);
-
-                var pinchCursor = this.cursors.FirstOrDefault(cursor => cursor.Pinch);
-                if (pinchCursor != null)
+                if (this.TryGetPinchPosition(out var pinchPosition))
                 {
                     this.plateEntity.IsEnabled = this.menu.Owner.IsEnabled = true;
-                    var cursorTransform = pinchCursor.Owner.FindComponent<Transform3D>();
                     var cameraTransform = this.Managers.RenderManager.ActiveCamera3D.Transform;
 
                     var cameraProjection = Quaternion.ToEuler(cameraTransform.Orientation);
                     cameraProjection.X = cameraProjection.Z = 0;
 
                     this.rootTransform.WorldTransform = Matrix4x4.CreateFromTRS(
-                        cursorTransform.Position,
+                        pinchPosition,
                         cameraProjection,
                         Vector3.One);
                     this.UpdateWorldCenterPose();
@@ -380,8 +388,35 @@ namespace Evergine.Xrv.Core.Networking.WorldCenter
                 return true;
             }
 
-            this.cursors = null;
             return false;
+        }
+
+        private bool TryGetPinchPosition(out Vector3 position)
+        {
+            if (this.inputSystem != null)
+            {
+                foreach (var controller in this.inputSystem.DetectedControllers)
+                {
+                    if (controller.IsSelectPressed() && controller.TryGetNearInteractionPoint(out position))
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            position = default;
+            return false;
+        }
+
+        private bool TryGetCurrentPosition(out Vector3 position)
+        {
+            if (this.currentGrabPoint != null)
+            {
+                position = this.currentGrabPoint.Current;
+                return true;
+            }
+
+            return this.currentController.TryGetNearInteractionPoint(out position);
         }
 
         private void EvaluateStartOfDirectionSetup(bool isPinch)
@@ -425,7 +460,8 @@ namespace Evergine.Xrv.Core.Networking.WorldCenter
 
             if (reset)
             {
-                this.currentCursor = null;
+                this.currentController = null;
+                this.currentGrabPoint = null;
             }
         }
 
@@ -453,7 +489,7 @@ namespace Evergine.Xrv.Core.Networking.WorldCenter
 
         private void HandleOrientationSetup()
         {
-            if (this.currentCursor == null)
+            if (this.currentController == null)
             {
                 return;
             }
@@ -465,18 +501,17 @@ namespace Evergine.Xrv.Core.Networking.WorldCenter
              * orientation again, user should go to the plate and do pinch
              * gesture again.
              */
-            if (this.currentCursor.Pinch)
+            if (this.currentController.IsSelectPressed() && this.TryGetCurrentPosition(out var position))
             {
-                this.currentCursorTransform ??= this.currentCursor.Owner.FindComponent<Transform3D>();
-                this.UpdateRayTransform();
-                this.UpdateArrowTransform();
+                this.UpdateRayTransform(position);
+                this.UpdateArrowTransform(position);
                 this.UpdateRayVisibility(true);
                 this.UpdateSetUpArrowVisibility(true);
             }
             else
             {
-                this.currentCursor = null;
-                this.currentCursorTransform = null;
+                this.currentController = null;
+                this.currentGrabPoint = null;
                 this.pinchDetectedForDirectionSetup = false;
                 this.UpdateRayVisibility(false);
                 this.UpdateWorldCenterPose();
@@ -485,9 +520,9 @@ namespace Evergine.Xrv.Core.Networking.WorldCenter
             this.UpdateInteractionColors();
         }
 
-        private void UpdateArrowTransform()
+        private void UpdateArrowTransform(Vector3 position)
         {
-            Vector3 localEventPosition = Vector3.Transform(this.currentCursorTransform.Position, this.markerTransform.WorldInverseTransform);
+            Vector3 localEventPosition = Vector3.Transform(position, this.markerTransform.WorldInverseTransform);
             localEventPosition.Y = 0; // XZ projection
             Vector3 arrowLocalProjection = this.arrowTransform.LocalPosition;
             arrowLocalProjection.Y = 0; // XZ projection
@@ -496,9 +531,8 @@ namespace Evergine.Xrv.Core.Networking.WorldCenter
             this.arrowTransform.RotateAround(this.markerTransform.WorldTransform.Translation, Quaternion.CreateFromAxisAngle(Vector3.UnitY, angle));
         }
 
-        private void UpdateRayTransform()
+        private void UpdateRayTransform(Vector3 position)
         {
-            var position = this.currentCursorTransform.Position;
             var distance = (this.arrowTransform.Position - position).Length();
 
             this.rayTransform.Scale = new Vector3(1, 1, distance);
@@ -549,7 +583,7 @@ namespace Evergine.Xrv.Core.Networking.WorldCenter
             var currentTheme = this.themes?.CurrentTheme;
             if (currentTheme != null)
             {
-                this.plateMaterial.Material = this.currentCursor != null
+                this.plateMaterial.Material = this.currentController != null
                     ? this.themes.GetMaterialByColor(ThemeColor.SecondaryColor1)
                     : this.themes.GetMaterialByColor(ThemeColor.PrimaryColor2);
             }

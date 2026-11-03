@@ -2,8 +2,7 @@
 
 using Evergine.Framework;
 using Evergine.Mathematics;
-using Evergine.MRTK.Base.EventDatum.Input;
-using Evergine.MRTK.Base.Interfaces.InputSystem.Handlers;
+using Evergine.MRTK.Input;
 using System;
 using System.Diagnostics;
 
@@ -16,7 +15,7 @@ namespace Evergine.Xrv.AudioNotes
     /// </summary>
     public class TapDetector : Component, IMixedRealityPointerHandler, IMixedRealityTouchHandler
     {
-        private Vector3 positionInit;
+        private PointerGrabPoint grabPoint;
         private Stopwatch clickWatch;
         private TimeSpan tapTime;
         private TimeSpan mintouchTime;
@@ -77,7 +76,7 @@ namespace Evergine.Xrv.AudioNotes
         /// <inheritdoc/>
         public void OnPointerDown(MixedRealityPointerEventData eventData)
         {
-            this.positionInit = eventData.Position;
+            this.grabPoint = new PointerGrabPoint(eventData.Pointer);
             this.clickWatch = Stopwatch.StartNew();
         }
 
@@ -89,8 +88,14 @@ namespace Evergine.Xrv.AudioNotes
         /// <inheritdoc/>
         public void OnPointerUp(MixedRealityPointerEventData eventData)
         {
+            if (this.grabPoint?.Pointer != eventData.Pointer)
+            {
+                return;
+            }
+
             this.clickWatch.Stop();
-            var distance = Vector3.Distance(eventData.Position, this.positionInit);
+            var distance = Vector3.Distance(this.grabPoint.Current, this.grabPoint.InitialGrabPoint);
+            this.grabPoint = null;
             if (distance < this.MaxDistance)
             {
                 if (this.clickWatch.Elapsed < TimeSpan.FromSeconds(this.Tap))

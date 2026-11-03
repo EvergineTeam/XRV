@@ -55,24 +55,53 @@ namespace XrvSamples.Quest
             var xaudio = new global::Evergine.OpenAL.ALAudioDevice();
             this.application.Container.RegisterInstance(xaudio);
 
+            // Diagnostics: Evergine traces and unhandled exceptions to logcat (tag DOTNET / XRV).
+            System.Diagnostics.Trace.Listeners.Add(new ConsoleTraceListener());
+            AppDomain.CurrentDomain.UnhandledException += (s, e) => Android.Util.Log.Error("XRV", $"Unhandled: {e.ExceptionObject}");
+
             Stopwatch clockTimer = Stopwatch.StartNew();
+            bool frameErrorLogged = false;
             this.windowsSystem.Run(
             () =>
             {
-                // The loop runs on its own thread: post await continuations back to the Evergine loop
-                // as the Android UI thread did, so async loads never race the frame.
-                global::System.Threading.SynchronizationContext.SetSynchronizationContext(new global::Evergine.Framework.Threading.ForegroundSynchronizationContext());
-                ConfigureGraphicsContext(this.application, surface);
-                this.application.Initialize();
+                try
+                {
+                    // The loop runs on its own thread: post await continuations back to the Evergine loop
+                    // as the Android UI thread did, so async loads never race the frame.
+                    global::System.Threading.SynchronizationContext.SetSynchronizationContext(new global::Evergine.Framework.Threading.ForegroundSynchronizationContext());
+                    Android.Util.Log.Info("XRV", "Initialize start");
+                    ConfigureGraphicsContext(this.application, surface);
+                    Android.Util.Log.Info("XRV", "Graphics context ready");
+                    this.application.Initialize();
+                    Android.Util.Log.Info("XRV", "Initialize end");
+                }
+                catch (Exception ex)
+                {
+                    Android.Util.Log.Error("XRV", $"Initialize failed: {ex}");
+                    throw;
+                }
             },
             () =>
             {
-                var gameTime = clockTimer.Elapsed;
-                clockTimer.Restart();
+                try
+                {
+                    var gameTime = clockTimer.Elapsed;
+                    clockTimer.Restart();
 
-                openXRPlatform.Update();
-                this.application.UpdateFrame(gameTime);
-                this.application.DrawFrame(gameTime);
+                    openXRPlatform.Update();
+                    this.application.UpdateFrame(gameTime);
+                    this.application.DrawFrame(gameTime);
+                }
+                catch (Exception ex)
+                {
+                    if (!frameErrorLogged)
+                    {
+                        frameErrorLogged = true;
+                        Android.Util.Log.Error("XRV", $"Frame failed: {ex}");
+                    }
+
+                    throw;
+                }
             });
 
         }

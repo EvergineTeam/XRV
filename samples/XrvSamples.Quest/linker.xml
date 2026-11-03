@@ -3,6 +3,9 @@
   <assembly fullname="XrvSamples" />
   <assembly fullname="XrvSamples.Quest" />
 
+  <!-- Azure.Core creates ActivitySource and uses Activity by reflection (Azure storage repositories) -->
+  <assembly fullname="System.Diagnostics.DiagnosticSource" preserve="all" />
+
   <assembly fullname="Evergine.Platform">
     <type fullname="Evergine.Platform.AssetsDirectory" />
   </assembly>

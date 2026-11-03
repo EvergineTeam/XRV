@@ -6,7 +6,7 @@ using Evergine.Framework;
 using Evergine.Framework.Graphics;
 using Evergine.Framework.Services;
 using Evergine.Mathematics;
-using Evergine.MRTK.Emulation;
+using Evergine.MRTK.Input;
 using Evergine.MRTK.SDK.Features.UX.Components.PressableButtons;
 using Evergine.Xrv.Core.Extensions;
 using System;
@@ -53,10 +53,9 @@ namespace Evergine.Xrv.Core.UI.Buttons
         }
 
         /// <inheritdoc/>
-        void IPressableButtonFeedback.FocusChanged(Cursor cursor, bool focus)
+        void IPressableButtonFeedback.FocusChanged(IMixedRealityPointer pointer, bool focus)
         {
-            // When gaze acts as focus origin, cursor parameter is passed as null
-            if (cursor == null && !this.ApplyFeedbackOnGaze)
+            if (pointer is GazePointer && !this.ApplyFeedbackOnGaze)
             {
                 return;
             }

@@ -4,9 +4,7 @@ using Evergine.Framework;
 using Evergine.Framework.Graphics;
 using Evergine.Framework.Services;
 using Evergine.Mathematics;
-using Evergine.MRTK.Base.EventDatum.Input;
-using Evergine.MRTK.Base.Interfaces.InputSystem.Handlers;
-using Evergine.MRTK.Emulation;
+using Evergine.MRTK.Input;
 using System;
 using System.Diagnostics;
 using Evergine.Xrv.AudioNotes.Messages;
@@ -49,9 +47,8 @@ namespace Evergine.Xrv.AudioNotes
         [BindComponent]
         protected TapDetector tapDetector;
 
-        private Cursor currentCursor;
+        private PointerGrabPoint currentGrabPoint;
         private Vector3 initialOffset;
-        private Vector3 lastCursorPosition;
         private bool touched;
         private Stopwatch clickWatch;
         private TimeSpan tapTime = TimeSpan.FromSeconds(0.4f);
@@ -64,25 +61,23 @@ namespace Evergine.Xrv.AudioNotes
         /// <inheritdoc/>
         public void OnPointerDown(MixedRealityPointerEventData eventData)
         {
-            if (eventData.EventHandled)
+            if (eventData.Used)
             {
                 return;
             }
 
             this.clickWatch = Stopwatch.StartNew();
 
-            if (this.currentCursor == null)
+            if (this.currentGrabPoint == null)
             {
-                if (eventData.CurrentTarget == this.Owner)
+                if (eventData.GetTarget() == this.Owner)
                 {
-                    this.currentCursor = eventData.Cursor;
-
-                    this.initialOffset = this.transform.Position - eventData.Position;
-                    this.transform.Position = eventData.Position + this.initialOffset;
-                    this.lastCursorPosition = eventData.Position;
+                    // The grab point follows the hand (near) or stays on the ray (far), as the old cursors.
+                    this.currentGrabPoint = new PointerGrabPoint(eventData.Pointer);
+                    this.initialOffset = this.transform.Position - this.currentGrabPoint.Current;
                     this.anchor.UpdateVisualState(AudioNoteAnchorVisual.Grabbed);
 
-                    eventData.SetHandled();
+                    eventData.Use();
                 }
             }
         }
@@ -90,7 +85,7 @@ namespace Evergine.Xrv.AudioNotes
         /// <inheritdoc/>
         public void OnPointerDragged(MixedRealityPointerEventData eventData)
         {
-            if (eventData.EventHandled)
+            if (eventData.Used)
             {
                 return;
             }
@@ -102,31 +97,28 @@ namespace Evergine.Xrv.AudioNotes
 
             this.clickWatch.Stop();
 
-            if (this.currentCursor == eventData.Cursor)
+            if (this.currentGrabPoint?.Pointer == eventData.Pointer)
             {
-                Vector3 delta = eventData.Position - this.lastCursorPosition;
+                this.transform.Position = this.currentGrabPoint.Current + this.initialOffset;
 
-                this.transform.Position = this.lastCursorPosition + delta + this.initialOffset;
-                this.lastCursorPosition = this.lastCursorPosition + delta;
-
-                eventData.SetHandled();
+                eventData.Use();
             }
         }
 
         /// <inheritdoc/>
         public void OnPointerUp(MixedRealityPointerEventData eventData)
         {
-            if (eventData.EventHandled)
+            if (eventData.Used)
             {
                 return;
             }
 
-            if (this.currentCursor == eventData.Cursor)
+            if (this.currentGrabPoint?.Pointer == eventData.Pointer)
             {
-                this.currentCursor = null;
+                this.currentGrabPoint = null;
 
                 this.anchor.UpdateVisualState(this.touched ? AudioNoteAnchorVisual.Grabbed : AudioNoteAnchorVisual.Idle);
-                eventData.SetHandled();
+                eventData.Use();
             }
         }
 
@@ -160,6 +152,17 @@ namespace Evergine.Xrv.AudioNotes
             if (Application.Current.IsEditor)
             {
                 return true;
+            }
+
+            // The MRTK near pointers only touch touchables and grab grabbables.
+            if (this.Owner.FindComponent<NearInteractionTouchableVolume>(isExactType: false) == null)
+            {
+                this.Owner.AddComponent(new NearInteractionTouchableVolume());
+            }
+
+            if (this.Owner.FindComponent<NearInteractionGrabbable>(isExactType: false) == null)
+            {
+                this.Owner.AddComponent(new NearInteractionGrabbable());
             }
 
             this.tapDetector.OnTap += this.Handler_OnClick;
