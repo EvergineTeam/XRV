@@ -133,7 +133,6 @@ namespace XrvSamples.AndroidXR
                 new OpenXRInteractionProfile[]
                 {
                     DefaultInteractionProfiles.KhronosSimpleProfile,
-                    DefaultInteractionProfiles.HandInteractionProfile, // Hand aim, pinch and poke (XR_EXT_hand_interaction), ignored if not supported
                 })
             {
                 ApplicationName = "XrvSamples",
