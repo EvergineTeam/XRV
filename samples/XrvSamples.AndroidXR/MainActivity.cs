@@ -1,4 +1,5 @@
 using Android.Content.PM;
+using Android.Views;
 using Android.Widget;
 using Evergine.Android;
 using Evergine.Common.Graphics;
@@ -65,8 +66,8 @@ namespace XrvSamples.AndroidXR
             }
 
             // Set fullscreen surface
-            this.RequestWindowFeature(Android.Views.WindowFeatures.NoTitle);
-            this.Window!.AddFlags(Android.Views.WindowManagerFlags.Fullscreen);
+            this.RequestWindowFeature(WindowFeatures.NoTitle);
+            this.Window!.AddFlags(WindowManagerFlags.Fullscreen);
 
             // Set Main layout
             this.SetContentView(Resource.Layout.Main);
@@ -124,7 +125,7 @@ namespace XrvSamples.AndroidXR
             if (this.CheckSelfPermission(HandTrackingPermission) == Permission.Granted)
             {
                 requestedOpenXRExtensions.Add("XR_EXT_hand_tracking"); // Enable hand tracking in OpenXR application
-				requestedOpenXRExtensions.Add("XR_FB_hand_tracking_aim"); // System aim ray and pinch strength for each hand
+                requestedOpenXRExtensions.Add("XR_FB_hand_tracking_aim"); // System aim ray and pinch strength for each hand
                 requestedOpenXRExtensions.Add("XR_FB_hand_tracking_mesh"); // Skinned hand mesh driven by the hand joints
             }
 
@@ -141,7 +142,7 @@ namespace XrvSamples.AndroidXR
                 MirrorDisplay = mirrorDisplay,
                 // For AR, uncomment to prefer the first supported mode below; otherwise the runtime preference is used.
                 // Opaque mode may dim optical see-through lenses (e.g. XREAL Aura).
-                // PreferredEnvironmentBlendModes = new[] { EnvironmentBlendMode.AlphaBlend, EnvironmentBlendMode.Additive },
+                PreferredEnvironmentBlendModes = new[] { EnvironmentBlendMode.AlphaBlend, EnvironmentBlendMode.Additive },
             };
 
             // OpenXR is initialized first: the runtime takes part in the creation of the Vulkan instance and device

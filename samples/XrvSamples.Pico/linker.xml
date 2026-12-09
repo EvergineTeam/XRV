@@ -3,11 +3,13 @@
   <assembly fullname="XrvSamples" />
   <assembly fullname="XrvSamples.Pico" />
 
-  <assembly fullname="Evergine.Platform">
-    <type fullname="Evergine.Platform.AssetsDirectory" />
+  <!-- Azure.Core creates ActivitySource and uses Activity by reflection (Azure storage repositories) -->
+  <assembly fullname="System.Diagnostics.DiagnosticSource" preserve="all" />
+
+  <assembly fullname="Evergine.Common">
+    <type fullname="Evergine.Common.IO.AssetsDirectory" />
   </assembly>
   <assembly fullname="Evergine.Framework">
-    <namespace fullname="DryIoc" />
     
     <!-- Scene -->
     <type fullname="Evergine.Framework.Assets.SceneSourceConverter" />

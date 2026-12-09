@@ -3,6 +3,9 @@
   <assembly fullname="XrvSamples" />
   <assembly fullname="XrvSamples.AndroidXR" />
 
+  <!-- Azure.Core creates ActivitySource and uses Activity by reflection (Azure storage repositories) -->
+  <assembly fullname="System.Diagnostics.DiagnosticSource" preserve="all" />
+
   <assembly fullname="Evergine.Common">
     <type fullname="Evergine.Common.IO.AssetsDirectory" />
   </assembly>
